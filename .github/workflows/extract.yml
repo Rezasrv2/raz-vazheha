@@ -1,0 +1,54 @@
+
+name: Extract Raz Vazheha Project
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project ZIP
+        shell: bash
+        run: |
+          ZIP="raz-vazheha-v4.0.0-android-ready.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "Project ZIP not found!"
+            exit 1
+          fi
+
+          mkdir -p /tmp/raz-project
+          unzip -q "$ZIP" -d /tmp/raz-project
+
+          COUNT=$(find /tmp/raz-project -mindepth 1 -maxdepth 1 | wc -l)
+
+          if [ "$COUNT" -eq 1 ] && [ -d "$(find /tmp/raz-project -mindepth 1 -maxdepth 1 -type d | head -n 1)" ]; then
+            SOURCE=$(find /tmp/raz-project -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          else
+            SOURCE="/tmp/raz-project"
+          fi
+
+          cp -a "$SOURCE"/. .
+
+          echo "Project extraction completed."
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Extract Raz Vazheha Android project"
+            git push
+          fi
