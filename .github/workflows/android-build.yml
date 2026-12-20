@@ -31,7 +31,54 @@ jobs:
           java-version: "21"
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
+
+      - name: Adjust home screen layout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("src/components/HomeScreen.tsx")
+          s = p.read_text()
+
+          old = 'pt-2 pb-1.5 mt-auto min-h-0'
+          new = 'pt-2 pb-1.5 mt-auto min-h-0 -translate-y-2'
+
+          if old not in s:
+              raise SystemExit("Home menu layout target not found")
+
+          p.write_text(s.replace(old, new, 1))
+          print("Home menu moved upward.")
+
+          PY
+
+      - name: Adjust gameplay controls layout
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("src/components/GameplayScreen.tsx")
+          s = p.read_text()
+
+          old_header = 'gap-1.5 px-2.5 pt-2.5 pb-1 shrink-0'
+          new_header = 'gap-1.5 px-2.5 pt-1.5 pb-1 shrink-0'
+
+          old_footer = 'gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0'
+          new_footer = 'gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0 -translate-y-3'
+
+          if old_header not in s:
+              raise SystemExit("Gameplay header target not found")
+
+          if old_footer not in s:
+              raise SystemExit("Gameplay controls target not found")
+
+          s = s.replace(old_header, new_header, 1)
+          s = s.replace(old_footer, new_footer, 1)
+
+          p.write_text(s)
+          print("Gameplay header and controls adjusted.")
+
+          PY
 
       - name: Build web application
         run: npm run build
@@ -45,16 +92,85 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Enable immersive fullscreen
+        run: |
+          MAIN="android/app/src/main/java/com/razvazheha/wordgame/MainActivity.java"
+          mkdir -p "$(dirname "$MAIN")"
+
+          cat > "$MAIN" <<'EOF'
+          package com.razvazheha.wordgame;
+
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowInsets;
+          import android.view.WindowInsetsController;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  hideSystemUI();
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) hideSystemUI();
+              }
+
+              private void hideSystemUI() {
+                  if (android.os.Build.VERSION.SDK_INT >= 30) {
+                      getWindow().setDecorFitsSystemWindows(false);
+                      WindowInsetsController controller =
+                          getWindow().getInsetsController();
+
+                      if (controller != null) {
+                          controller.hide(
+                              WindowInsets.Type.statusBars()
+                              | WindowInsets.Type.navigationBars()
+                          );
+                          controller.setSystemBarsBehavior(
+                              WindowInsetsController
+                              .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                          );
+                      }
+                  } else {
+                      getWindow().getDecorView().setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                          | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                          | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_FULLSCREEN
+                      );
+                  }
+              }
+          }
+          EOF
+
+      - name: Verify Android project
+        run: |
+          test -f android/gradlew
+          test -f android/app/build.gradle
+          test -f android/app/src/main/java/com/razvazheha/wordgame/MainActivity.java
+
       - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Verify APK
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Raz-Vazheha-Android-APK
+          name: Raz-Vazheha-Fullscreen-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
