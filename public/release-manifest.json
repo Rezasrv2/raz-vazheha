@@ -1,0 +1,21 @@
+{
+  "appName": "راز واژه‌ها",
+  "packageId": "com.razvazheha.wordgame",
+  "versionName": "4.0.0",
+  "versionCode": 400,
+  "totalLevels": 800,
+  "buildDate": null,
+  "apk": {
+    "available": false,
+    "fileName": null,
+    "sizeBytes": null,
+    "downloadUrl": null
+  },
+  "aab": {
+    "available": false,
+    "fileName": null,
+    "sizeBytes": null,
+    "downloadUrl": null
+  },
+  "statusNote": "در این محیط ابری ابزار ساخت اندروید (JDK / Gradle / Android SDK) وجود ندارد؛ بنابراین فایل‌های بومی APK و AAB هنوز ساخته نشده‌اند. پس از خروجی‌گرفتن در Android Studio و قرار دادن فایل‌ها در مسیر انتشار، دکمه‌های دانلود فعال می‌شوند."
+}
