@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build Raz Vazheha v4.1.1 Android APK
+    name: Build Raz Vazheha v4.1.1 APK
     runs-on: ubuntu-latest
 
     steps:
@@ -23,7 +23,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -43,47 +42,43 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Fix mobile layout positions
+      - name: Fix mobile layout
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          def patch_file(filename, old, new, label):
-              path = Path(filename)
+          def patch(path, old, new, label):
+              p = Path(path)
+              if not p.exists():
+                  raise SystemExit(f"Missing file: {path}")
 
-              if not path.exists():
-                  raise SystemExit(f"File not found: {filename}")
+              s = p.read_text(encoding="utf-8")
 
-              content = path.read_text(encoding="utf-8")
-
-              if new in content:
-                  print(f"Already updated: {label}")
+              if new in s:
+                  print(f"Already patched: {label}")
                   return
 
-              if old not in content:
-                  raise SystemExit(
-                      f"Layout not found in {filename}: {label}"
-                  )
+              if old not in s:
+                  raise SystemExit(f"Could not find exact layout: {label}")
 
-              content = content.replace(old, new, 1)
-              path.write_text(content, encoding="utf-8")
-              print(f"Updated: {label}")
+              p.write_text(s.replace(old, new, 1), encoding="utf-8")
+              print(f"Patched: {label}")
 
-          patch_file(
+          patch(
               "src/components/HomeScreen.tsx",
-              "flex items-end justify-between gap-2.5 pt-2 pb-1.5 mt-auto min-h-0",
-              "flex items-end justify-between gap-2.5 pt-2 pb-1.5 mt-auto min-h-0 -translate-y-2",
+              'className="flex items-end justify-between gap-2.5 pt-2 pb-1.5 mt-auto min-h-0"',
+              'className="flex items-end justify-between gap-2.5 pt-2 pb-1.5 mt-auto min-h-0 -translate-y-2"',
               "Home menu"
           )
 
-          patch_file(
+          patch(
               "src/components/GameplayScreen.tsx",
-              "relative z-20 flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0",
-              "relative z-20 flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0 -translate-y-2",
-              "Gameplay bottom controls"
+              'className="relative z-20 flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0"',
+              'className="relative z-20 flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0 -translate-y-2"',
+              "Gameplay controls"
           )
 
-          print("Mobile layout patch completed successfully.")
+          print("Mobile layout successfully updated.")
           PY
 
       - name: Run game tests
@@ -107,17 +102,17 @@ jobs:
           from pathlib import Path
           import re
 
-          candidates = [
+          files = [
               Path("android/app/build.gradle"),
               Path("android/app/build.gradle.kts")
           ]
 
-          gradle = next((p for p in candidates if p.exists()), None)
+          gradle = next((p for p in files if p.exists()), None)
 
           if gradle is None:
               raise SystemExit("Android Gradle file not found")
 
-          content = gradle.read_text(encoding="utf-8")
+          s = gradle.read_text(encoding="utf-8")
 
           if gradle.suffix == ".kts":
               code_pattern = r'versionCode\s*=\s*\d+'
@@ -130,27 +125,19 @@ jobs:
               name_pattern = r'versionName\s+"[^"]+"'
               name_value = 'versionName "4.1.1"'
 
-          content, code_count = re.subn(
-              code_pattern, code_value, content, count=1
-          )
+          s, a = re.subn(code_pattern, code_value, s, count=1)
+          s, b = re.subn(name_pattern, name_value, s, count=1)
 
-          content, name_count = re.subn(
-              name_pattern, name_value, content, count=1
-          )
+          if not a or not b:
+              raise SystemExit("Android version fields not found")
 
-          if code_count == 0 or name_count == 0:
-              raise SystemExit("Could not update Android version")
-
-          gradle.write_text(content, encoding="utf-8")
-
-          print("Version: 4.1.1")
-          print("Build: 411")
+          gradle.write_text(s, encoding="utf-8")
+          print("Version 4.1.1 / Build 411 configured.")
           PY
 
-      - name: Enable immersive fullscreen
+      - name: Configure fullscreen Android activity
         run: |
           MAIN="android/app/src/main/java/com/razvazheha/wordgame/MainActivity.java"
-
           mkdir -p "$(dirname "$MAIN")"
 
           cat > "$MAIN" <<'EOF'
@@ -210,13 +197,13 @@ jobs:
           }
           EOF
 
-          echo "Fullscreen mode configured."
+          echo "Fullscreen activity configured."
 
       - name: Verify Android configuration
         run: |
           test -f android/gradlew
           test -f android/app/src/main/java/com/razvazheha/wordgame/MainActivity.java
-          grep -q 'com.razvazheha.wordgame' capacitor.config.json
+          grep -q '"appId": "com.razvazheha.wordgame"' capacitor.config.json
           echo "Android configuration verified."
 
       - name: Build APK
@@ -230,6 +217,7 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           ls -lh "$APK"
+          sha256sum "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
