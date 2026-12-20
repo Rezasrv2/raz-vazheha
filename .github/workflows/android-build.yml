@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build Raz Vazheha v4.1.1 Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -22,10 +22,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -33,52 +33,51 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Adjust home screen layout
+      - name: Verify project source
+        run: |
+          test -f src/App.tsx
+          test -f src/components/HomeScreen.tsx
+          test -f src/components/GameplayScreen.tsx
+          test -f capacitor.config.json
+          echo "Project source verified."
+
+      - name: Apply actual mobile layout improvements
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          p = Path("src/components/HomeScreen.tsx")
-          s = p.read_text()
+          home = Path("src/components/HomeScreen.tsx")
+          game = Path("src/components/GameplayScreen.tsx")
 
-          old = 'pt-2 pb-1.5 mt-auto min-h-0'
-          new = 'pt-2 pb-1.5 mt-auto min-h-0 -translate-y-2'
+          h = home.read_text()
+          g = game.read_text()
 
-          if old not in s:
-              raise SystemExit("Home menu layout target not found")
+          # Home menu: preserve existing layout and raise it slightly.
+          old_home = "min-h-0 -translate-y-2"
+          new_home = "min-h-0 -translate-y-3"
 
-          p.write_text(s.replace(old, new, 1))
-          print("Home menu moved upward.")
+          if old_home in h:
+              h = h.replace(old_home, new_home, 1)
+          elif new_home not in h:
+              raise SystemExit("Home menu layout not found")
 
+          # Gameplay bottom controls: raise hint buttons and wheel together.
+          old_footer = "shrink-0 -translate-y-2"
+          new_footer = "shrink-0 -translate-y-3"
+
+          if old_footer in g:
+              g = g.replace(old_footer, new_footer, 1)
+          elif new_footer not in g:
+              raise SystemExit("Gameplay footer not found")
+
+          home.write_text(h)
+          game.write_text(g)
+
+          print("Actual mobile layout updated.")
           PY
 
-      - name: Adjust gameplay controls layout
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("src/components/GameplayScreen.tsx")
-          s = p.read_text()
-
-          old_header = 'gap-1.5 px-2.5 pt-2.5 pb-1 shrink-0'
-          new_header = 'gap-1.5 px-2.5 pt-1.5 pb-1 shrink-0'
-
-          old_footer = 'gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0'
-          new_footer = 'gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0 -translate-y-3'
-
-          if old_header not in s:
-              raise SystemExit("Gameplay header target not found")
-
-          if old_footer not in s:
-              raise SystemExit("Gameplay controls target not found")
-
-          s = s.replace(old_header, new_header, 1)
-          s = s.replace(old_footer, new_footer, 1)
-
-          p.write_text(s)
-          print("Gameplay header and controls adjusted.")
-
-          PY
+      - name: Run game tests
+        run: npm test
 
       - name: Build web application
         run: npm run build
@@ -91,6 +90,47 @@ jobs:
 
       - name: Sync Capacitor
         run: npx cap sync android
+
+      - name: Set Android version
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [
+              Path("android/app/build.gradle"),
+              Path("android/app/build.gradle.kts")
+          ]
+
+          gradle = next((p for p in candidates if p.exists()), None)
+
+          if gradle is None:
+              raise SystemExit("Android app Gradle file not found")
+
+          s = gradle.read_text()
+
+          if gradle.suffix == ".kts":
+              pattern = r'versionCode\s*=\s*\d+'
+              replacement = 'versionCode = 411'
+              version_pattern = r'versionName\s*=\s*"[^"]+"'
+              version_replacement = 'versionName = "4.1.1"'
+          else:
+              pattern = r'versionCode\s+\d+'
+              replacement = 'versionCode 411'
+              version_pattern = r'versionName\s+"[^"]+"'
+              version_replacement = 'versionName "4.1.1"'
+
+          s, count = re.subn(pattern, replacement, s, count=1)
+          if count == 0:
+              raise SystemExit("versionCode declaration not found")
+
+          s, count = re.subn(version_pattern, version_replacement, s, count=1)
+          if count == 0:
+              raise SystemExit("versionName declaration not found")
+
+          gradle.write_text(s)
+          print("Android version set to 4.1.1, build 411.")
+          PY
 
       - name: Enable immersive fullscreen
         run: |
@@ -150,13 +190,14 @@ jobs:
           }
           EOF
 
-      - name: Verify Android project
+      - name: Verify Android configuration
         run: |
           test -f android/gradlew
-          test -f android/app/build.gradle
           test -f android/app/src/main/java/com/razvazheha/wordgame/MainActivity.java
+          grep -q 'com.razvazheha.wordgame' capacitor.config.json
+          echo "Android configuration verified."
 
-      - name: Build debug APK
+      - name: Build APK
         working-directory: android
         run: |
           chmod +x gradlew
@@ -164,13 +205,14 @@ jobs:
 
       - name: Verify APK
         run: |
-          test -s android/app/build/outputs/apk/debug/app-debug.apk
-          ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Raz-Vazheha-Fullscreen-APK
+          name: Raz-Vazheha-v4.1.1-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
