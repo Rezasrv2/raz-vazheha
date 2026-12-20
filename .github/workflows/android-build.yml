@@ -23,6 +23,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -30,50 +31,59 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: Verify project source
+      - name: Verify project files
         run: |
+          test -f package.json
+          test -f capacitor.config.json
           test -f src/App.tsx
           test -f src/components/HomeScreen.tsx
           test -f src/components/GameplayScreen.tsx
-          test -f capacitor.config.json
-          echo "Project source verified."
+          echo "Project files verified."
 
-      - name: Apply actual mobile layout improvements
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Fix mobile layout positions
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          home = Path("src/components/HomeScreen.tsx")
-          game = Path("src/components/GameplayScreen.tsx")
+          def patch_file(filename, old, new, label):
+              path = Path(filename)
 
-          h = home.read_text()
-          g = game.read_text()
+              if not path.exists():
+                  raise SystemExit(f"File not found: {filename}")
 
-          # Home menu: preserve existing layout and raise it slightly.
-          old_home = "min-h-0 -translate-y-2"
-          new_home = "min-h-0 -translate-y-3"
+              content = path.read_text(encoding="utf-8")
 
-          if old_home in h:
-              h = h.replace(old_home, new_home, 1)
-          elif new_home not in h:
-              raise SystemExit("Home menu layout not found")
+              if new in content:
+                  print(f"Already updated: {label}")
+                  return
 
-          # Gameplay bottom controls: raise hint buttons and wheel together.
-          old_footer = "shrink-0 -translate-y-2"
-          new_footer = "shrink-0 -translate-y-3"
+              if old not in content:
+                  raise SystemExit(
+                      f"Layout not found in {filename}: {label}"
+                  )
 
-          if old_footer in g:
-              g = g.replace(old_footer, new_footer, 1)
-          elif new_footer not in g:
-              raise SystemExit("Gameplay footer not found")
+              content = content.replace(old, new, 1)
+              path.write_text(content, encoding="utf-8")
+              print(f"Updated: {label}")
 
-          home.write_text(h)
-          game.write_text(g)
+          patch_file(
+              "src/components/HomeScreen.tsx",
+              "flex items-end justify-between gap-2.5 pt-2 pb-1.5 mt-auto min-h-0",
+              "flex items-end justify-between gap-2.5 pt-2 pb-1.5 mt-auto min-h-0 -translate-y-2",
+              "Home menu"
+          )
 
-          print("Actual mobile layout updated.")
+          patch_file(
+              "src/components/GameplayScreen.tsx",
+              "relative z-20 flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0",
+              "relative z-20 flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-0.5 shrink-0 -translate-y-2",
+              "Gameplay bottom controls"
+          )
+
+          print("Mobile layout patch completed successfully.")
           PY
 
       - name: Run game tests
@@ -105,36 +115,42 @@ jobs:
           gradle = next((p for p in candidates if p.exists()), None)
 
           if gradle is None:
-              raise SystemExit("Android app Gradle file not found")
+              raise SystemExit("Android Gradle file not found")
 
-          s = gradle.read_text()
+          content = gradle.read_text(encoding="utf-8")
 
           if gradle.suffix == ".kts":
-              pattern = r'versionCode\s*=\s*\d+'
-              replacement = 'versionCode = 411'
-              version_pattern = r'versionName\s*=\s*"[^"]+"'
-              version_replacement = 'versionName = "4.1.1"'
+              code_pattern = r'versionCode\s*=\s*\d+'
+              code_value = 'versionCode = 411'
+              name_pattern = r'versionName\s*=\s*"[^"]+"'
+              name_value = 'versionName = "4.1.1"'
           else:
-              pattern = r'versionCode\s+\d+'
-              replacement = 'versionCode 411'
-              version_pattern = r'versionName\s+"[^"]+"'
-              version_replacement = 'versionName "4.1.1"'
+              code_pattern = r'versionCode\s+\d+'
+              code_value = 'versionCode 411'
+              name_pattern = r'versionName\s+"[^"]+"'
+              name_value = 'versionName "4.1.1"'
 
-          s, count = re.subn(pattern, replacement, s, count=1)
-          if count == 0:
-              raise SystemExit("versionCode declaration not found")
+          content, code_count = re.subn(
+              code_pattern, code_value, content, count=1
+          )
 
-          s, count = re.subn(version_pattern, version_replacement, s, count=1)
-          if count == 0:
-              raise SystemExit("versionName declaration not found")
+          content, name_count = re.subn(
+              name_pattern, name_value, content, count=1
+          )
 
-          gradle.write_text(s)
-          print("Android version set to 4.1.1, build 411.")
+          if code_count == 0 or name_count == 0:
+              raise SystemExit("Could not update Android version")
+
+          gradle.write_text(content, encoding="utf-8")
+
+          print("Version: 4.1.1")
+          print("Build: 411")
           PY
 
       - name: Enable immersive fullscreen
         run: |
           MAIN="android/app/src/main/java/com/razvazheha/wordgame/MainActivity.java"
+
           mkdir -p "$(dirname "$MAIN")"
 
           cat > "$MAIN" <<'EOF'
@@ -157,12 +173,15 @@ jobs:
               @Override
               public void onWindowFocusChanged(boolean hasFocus) {
                   super.onWindowFocusChanged(hasFocus);
-                  if (hasFocus) hideSystemUI();
+                  if (hasFocus) {
+                      hideSystemUI();
+                  }
               }
 
               private void hideSystemUI() {
                   if (android.os.Build.VERSION.SDK_INT >= 30) {
                       getWindow().setDecorFitsSystemWindows(false);
+
                       WindowInsetsController controller =
                           getWindow().getInsetsController();
 
@@ -171,6 +190,7 @@ jobs:
                               WindowInsets.Type.statusBars()
                               | WindowInsets.Type.navigationBars()
                           );
+
                           controller.setSystemBarsBehavior(
                               WindowInsetsController
                               .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -189,6 +209,8 @@ jobs:
               }
           }
           EOF
+
+          echo "Fullscreen mode configured."
 
       - name: Verify Android configuration
         run: |
