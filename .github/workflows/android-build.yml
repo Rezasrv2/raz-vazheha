@@ -6,14 +6,6 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "src/**"
-      - "public/**"
-      - "package.json"
-      - "package-lock.json"
-      - "capacitor.config.json"
-      - "vite.config.ts"
-      - ".github/workflows/android-build.yml"
 
 permissions:
   contents: read
@@ -31,8 +23,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -46,7 +36,7 @@ jobs:
       - name: Build web application
         run: npm run build
 
-      - name: Create Android project if missing
+      - name: Create Android project
         run: |
           if [ ! -d android ]; then
             npx cap add android
